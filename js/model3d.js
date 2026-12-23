@@ -13,7 +13,7 @@
       this.container = container;
       this.onSelectRoom = options.onSelectRoom || (() => {});
       this.viewMode = "cutaway-all"; // 'cutaway-all' | 'full-roof' | 'floor-1' | 'floor-2' | 'exploded'
-      this.showAirflow = true;
+      this.showAirflow = false;
       this.sunHour = 15.5;
       this.sunSeason = "summer";
       this.data = null;
@@ -94,7 +94,7 @@
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.renderer.outputEncoding = THREE.sRGBEncoding;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.06;
+      this.renderer.toneMappingExposure = 0.94;
 
       this.container.insertBefore(this.renderer.domElement, this.container.firstChild);
 
@@ -109,6 +109,7 @@
 
       // Cancel camera fly-to immediately if the user grabs the camera manually
       this.controls.addEventListener("start", () => {
+        this.planFramed = false;
         if (this.flyAnim) this.flyAnim = null;
         if (this.tour.active && !this.tour.paused) {
           this.tour.paused = true;
@@ -668,6 +669,19 @@
       });
       group.add(wallGroup);
 
+      // Nhãn tên phòng và tên tầng
+      floor.rooms.forEach((room) => {
+        if (room.isVoid || room.w * room.d < 3.5) return;
+        const label = this.makeLabel(room.shortName || room.name, 0.42, "rgba(255,255,255,0.9)", "#3a2a1c");
+        label.name = "label";
+        label.position.set(room.x + room.w / 2, 1.5, room.z + room.d / 2);
+        group.add(label);
+      });
+      const title = this.makeLabel((floor.shortName || floor.name).toUpperCase(), 0.66, "#a85f2c", "#ffffff");
+      title.name = "floorTitle";
+      title.position.set(10, 1.5, -0.55);
+      group.add(title);
+
       // 5. Southwest Sun-Breaker Louvers (lam gỗ chắn nắng Tây Nam)
       (floor.sunLouvers || []).forEach((lv) => {
         const step = (lv.zEnd - lv.zStart) / (lv.slats - 1);
@@ -679,6 +693,8 @@
           slat.position.set(lv.x, (floor.height - 0.15) / 2, lv.zStart + i * step);
           slat.castShadow = true;
           slat.receiveShadow = true;
+          slat.name = "louver";
+          slat.userData.fullY = slat.position.y;
           group.add(slat);
         }
       });
@@ -837,16 +853,16 @@
         this.scene.fog.color.setHex(0x0f182a);
         this.hemiLight.color.setHex(0x3a5482);
         this.hemiLight.groundColor.setHex(0x1f1a16);
-        this.hemiLight.intensity = 0.32;
-        this.ambientLight.intensity = 0.14;
+        this.hemiLight.intensity = 0.16;
+        this.ambientLight.intensity = 0.07;
         if (this.fillLight) this.fillLight.intensity = 0.08;
 
         this.sunLight.color.setHex(0x8db4e8);
-        this.sunLight.intensity = 0.42;
+        this.sunLight.intensity = 0.14;
         this.sunLight.position.set(-8, 19, 16);
         this.sunOrb.position.set(-6, 16, 14);
         this.sunOrb.material.color.setHex(0xe8f1ff);
-        this.renderer.toneMappingExposure = 1.15;
+        this.renderer.toneMappingExposure = 0.92;
       } else {
         this.hemiLight.color.setHex(0xf6f9fc);
         this.hemiLight.groundColor.setHex(0xcabaa5);
@@ -854,7 +870,7 @@
         this.ambientLight.intensity = 0.22;
         if (this.fillLight) this.fillLight.intensity = 0.28;
         this.sunOrb.material.color.setHex(0xffc65c);
-        this.renderer.toneMappingExposure = 1.06;
+        this.renderer.toneMappingExposure = 0.94;
         this.updateSun(this.sunHour, this.sunSeason);
       }
     }
@@ -1608,6 +1624,23 @@
       const f2 = this.floorGroups["floor-2"];
       if (!f1 || !f2 || !this.roofGroup) return;
 
+      const isPlan = this.viewMode === "cutaway-all";
+      // Toàn cảnh: đặt 2 tầng cạnh nhau và hạ thấp tường để thấy rõ từng phòng
+      f1.position.z = 0;
+      f2.position.z = isPlan ? 6.6 : 0;
+      [f1, f2].forEach((fg) => {
+        fg.children.forEach((c) => {
+          if (c.name === "walls") c.scale.y = isPlan ? 0.42 : 1;
+          if (c.name === "louver") {
+            c.scale.y = isPlan ? 0.42 : 1;
+            c.position.y = c.userData.fullY * c.scale.y;
+          }
+          if (c.name === "label") c.visible = !this.walk.active && /^(cutaway-all|floor-1|floor-2)$/.test(this.viewMode);
+          if (c.name === "floorTitle") c.visible = isPlan;
+        });
+      });
+      if (this.airflowGroup) this.airflowGroup.visible = this.showAirflow && !isPlan && !this.walk.active;
+
       // Reset elevations
       f1.position.y = f1.userData.baseElevation;
       f2.position.y = f2.userData.baseElevation;
@@ -1615,6 +1648,7 @@
       if (this.viewMode === "cutaway-all") {
         f1.visible = true;
         f2.visible = true;
+        f2.position.y = 0;
         this.roofGroup.visible = false;
       } else if (this.viewMode === "full-roof") {
         f1.visible = true;
@@ -1636,11 +1670,64 @@
       }
 
       if (this.selectedRoomId) this.highlightRoomById(this.selectedRoomId);
+      if (isPlan && this.lastViewMode !== "cutaway-all") this.framePlan(true);
+      this.planFramed = isPlan && this.planFramed;
+      this.lastViewMode = this.viewMode;
+    }
+
+    /** Đặt camera nhìn từ trên xuống, vừa khít 2 mặt bằng (màn hình dọc thì xoay 90°) */
+    framePlan(instant) {
+      const aspect = this.camera.aspect || 1.6;
+      const portrait = aspect < 1;
+      const spanW = portrait ? 12.8 : 21.5;
+      const spanH = portrait ? 27 : 14.4;
+      const tan = Math.tan((this.camera.fov * Math.PI) / 360);
+      const dist = Math.max(spanH / 2 / tan, spanW / 2 / (tan * aspect)) * 1.06;
+      this.controls.maxDistance = Math.max(48, dist + 8);
+      this.scene.fog.near = dist + 14;
+      this.scene.fog.far = dist + 70;
+      const tgt = portrait ? new THREE.Vector3(7.8, 0, 5.8) : new THREE.Vector3(10, 0, 6.3);
+      const tilt = 0.32; // nghiêng nhẹ để vẫn thấy chiều cao đồ đạc
+      const off = portrait
+        ? new THREE.Vector3(-Math.sin(tilt), Math.cos(tilt), 0)
+        : new THREE.Vector3(0, Math.cos(tilt), Math.sin(tilt));
+      const pos = off.multiplyScalar(dist).add(tgt);
+      this.planFramed = true;
+      if (instant) {
+        this.flyAnim = null;
+        this.camera.position.copy(pos);
+        this.controls.target.copy(tgt);
+        this.controls.update();
+      } else {
+        this.flyToPose(pos, tgt, 0.9);
+      }
+    }
+
+    /** Nhãn chữ luôn quay về phía người xem */
+    makeLabel(text, height, bg, fg) {
+      const cv = document.createElement("canvas");
+      const ctx = cv.getContext("2d");
+      const font = "600 46px 'Be Vietnam Pro', sans-serif";
+      ctx.font = font;
+      cv.width = Math.ceil(ctx.measureText(text).width) + 36;
+      cv.height = 72;
+      ctx.font = font;
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = fg;
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, 18, 38);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.encoding = THREE.sRGBEncoding;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, toneMapped: false, fog: false }));
+      sp.scale.set((height * cv.width) / cv.height, height, 1);
+      sp.renderOrder = 10;
+      return sp;
     }
 
     setShowAirflow(val) {
       this.showAirflow = val;
-      if (this.airflowGroup) this.airflowGroup.visible = val;
+      if (this.airflowGroup) this.airflowGroup.visible = val && this.viewMode !== "cutaway-all" && !this.walk.active;
     }
 
     /**
@@ -1718,6 +1805,16 @@
 
       let pos = new THREE.Vector3(1.5, 14.5, 19.5);
       let tgt = new THREE.Vector3(10.2, 2.0, 2.5);
+
+      if (this.viewMode === "cutaway-all") {
+        if (preset === "iso" || preset === "top") {
+          this.framePlan(!!instant);
+          return;
+        }
+        this.viewMode = preset === "front" ? "full-roof" : "exploded";
+        this.applyViewMode();
+        this.onViewModeChange(this.viewMode);
+      }
 
       if (preset === "iso") {
         pos.set(1.5, 14.5, 19.5);
@@ -1970,7 +2067,7 @@
           this.highlightMesh.position.set(
             room.x + room.w / 2,
             fg.position.y + 0.06,
-            room.z + room.d / 2
+            room.z + room.d / 2 + fg.position.z
           );
           this.highlightMesh.visible = true;
           return;
@@ -2007,6 +2104,7 @@
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      if (this.planFramed && this.viewMode === "cutaway-all" && !this.flyAnim) this.framePlan(true);
     }
 
     startLoop() {
@@ -2029,6 +2127,14 @@
             p.curve.getPointAt(p.t, p.mesh.position);
           }
         }
+
+        // Ẩn nhãn khi camera vào gần (tham quan, xem chi tiết phòng) để không che đồ đạc
+        const near = this.camera.position.distanceTo(this.controls.target) < 9;
+        Object.values(this.floorGroups).forEach((fg) => {
+          fg.children.forEach((c) => {
+            if (c.name === "label") c.material.visible = !near;
+          });
+        });
 
         this.renderer.render(this.scene, this.camera);
       };

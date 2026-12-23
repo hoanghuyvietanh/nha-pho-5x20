@@ -1757,3 +1757,14 @@ html, body {
     text-overflow: ellipsis;
   }
 }
+
+/* Thẻ nắng gọn lại để không che mô hình */
+.sun-sim-card .sun-sim-meta { display: none; }
+
+/* Điện thoại: nút tự xuống dòng, không bị cắt */
+@media (max-width: 680px) {
+  .topbar-actions, .toolbar-row, .floating-cam-bar, #view-3d-group { flex-wrap: wrap; max-width: 100%; }
+  .toolbar-row { min-width: 0; width: 100%; }
+  .floating-cam-bar { right: 8px; }
+  .controls-hint { display: none; }
+}

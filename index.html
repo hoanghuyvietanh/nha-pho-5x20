@@ -8,6 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <style>
+    #panel-3d:fullscreen { width: 100%; height: 100%; display: flex; flex-direction: column; }
+    #panel-3d:fullscreen .canvas-3d-wrap { flex: 1; min-height: 0; }
+  </style>
 </head>
 <body>
   <div class="app-shell">
@@ -83,7 +87,7 @@
               <h2>Mô hình 3D</h2>
             </div>
             <div class="segmented segmented-sm" id="view-3d-group">
-              <button class="seg-btn active" data-view3d="cutaway-all">Bóc mái</button>
+              <button class="seg-btn active" data-view3d="cutaway-all">Toàn cảnh 2 tầng</button>
               <button class="seg-btn" data-view3d="full-roof">Đóng mái</button>
               <button class="seg-btn" data-view3d="floor-1">Tầng 1</button>
               <button class="seg-btn" data-view3d="floor-2">Tầng 2</button>
@@ -92,7 +96,7 @@
           </div>
           <div class="toolbar-row toolbar-row-actions">
             <label class="toggle-chip" title="Hiển thị luồng khí đối lưu 3D qua giếng trời">
-              <input type="checkbox" id="toggle-3d-airflow" checked />
+              <input type="checkbox" id="toggle-3d-airflow" />
               <span>Gió 3D</span>
             </label>
             <button class="btn btn-xs btn-outline" id="btn-night-mode" title="Chuyển đổi chế độ Ban ngày / Ban đêm (bật hệ đèn nội thất ấm 3000K)">
@@ -104,6 +108,7 @@
             <button class="btn btn-xs btn-outline" id="btn-auto-tour" title="Tự động bay tham quan lần lượt tất cả các phòng Tầng 1 và Tầng 2">
               ▶ Tham quan
             </button>
+            <button class="btn btn-xs btn-outline" id="btn-fullscreen-3d" title="Xem mô hình 3D toàn màn hình">⛶ Toàn màn hình</button>
             <button class="btn btn-xs btn-accent" id="btn-walk-mode" title="Chế độ đi bộ góc nhìn thứ nhất tầm mắt 1,6m (WASD + chuột / Joystick)">
               🚶 Đi bộ (1,6m)
             </button>
@@ -116,7 +121,7 @@
           <!-- Floating camera presets -->
           <div class="floating-cam-bar" id="floating-cam-bar">
             <button class="cam-pill" data-cam="iso" title="Góc nhìn phối cảnh 3/4">Phối cảnh</button>
-            <button class="cam-pill" data-cam="top" title="Nhìn bóc mái từ trên cao như ảnh mẫu">Bóc mái trên cao</button>
+            <button class="cam-pill" data-cam="top" title="Nhìn bóc mái từ trên cao như ảnh mẫu">Nhìn từ trên</button>
             <button class="cam-pill" data-cam="front" title="Mặt tiền hướng Tây Nam & lam chắn nắng">Mặt tiền Tây Nam</button>
             <button class="cam-pill" data-cam="atrium" title="Nhìn vào giếng trời giữa nhà">Giếng trời</button>
           </div>
@@ -373,5 +378,20 @@
   <script src="js/model3d.js"></script>
   <script src="js/budget.js"></script>
   <script src="js/app.js"></script>
+  <script>
+    (function () {
+      var btn = document.getElementById('btn-fullscreen-3d');
+      var panel = document.getElementById('panel-3d');
+      if (!panel.requestFullscreen) { btn.hidden = true; return; }
+      btn.addEventListener('click', function () {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else panel.requestFullscreen();
+      });
+      document.addEventListener('fullscreenchange', function () {
+        btn.textContent = document.fullscreenElement ? '✕ Thu nhỏ' : '⛶ Toàn màn hình';
+        setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 100);
+      });
+    })();
+  </script>
 </body>
 </html>
