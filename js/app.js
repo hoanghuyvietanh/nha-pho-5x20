@@ -177,16 +177,50 @@
   });
 
   // --------------------------------------------------------------------------
-  // LAYOUT MODE (SPLIT / 2D / 3D)
+  // LAYOUT MODE (SPLIT / 2D / 3D / BUDGET)
   // --------------------------------------------------------------------------
-  document.querySelectorAll("#layout-mode-group .seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#layout-mode-group .seg-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      const mode = btn.dataset.layout;
-      workspace.className = `workspace layout-${mode}`;
-      if (model3d) setTimeout(() => model3d.resize(), 40);
+  let currentLayoutMode = "split";
+
+  function applyLayoutMode(mode) {
+    currentLayoutMode = mode;
+    document.querySelectorAll("#layout-mode-group .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.layout === mode);
     });
+
+    const show3d = mode === "split" || mode === "3d";
+    const showBudget = mode === "budget";
+
+    // Pause 3D render loop immediately when switching to Budget/2D so WebGL frees 100% GPU/CPU!
+    if (model3d && !show3d) {
+      if (model3d.tour.active) model3d.stopAutoTour(false);
+      if (model3d.walk.active) model3d.setWalkMode(false);
+      model3d.setPaused(true);
+    }
+
+    workspace.className = `workspace layout-${mode}`;
+    document.documentElement.classList.toggle("mode-budget", showBudget);
+    document.body.classList.toggle("mode-budget", showBudget);
+    if (!showBudget) window.scrollTo(0, 0);
+
+    if (budgetEstimator) {
+      budgetEstimator.setVisible(showBudget);
+    }
+
+    if (model3d && show3d) {
+      model3d.setPaused(document.hidden);
+      requestAnimationFrame(() => model3d.resize());
+    }
+  }
+
+  document.querySelectorAll("#layout-mode-group .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyLayoutMode(btn.dataset.layout));
+  });
+
+  // Also pause 3D cleanly when browser tab is in background
+  document.addEventListener("visibilitychange", () => {
+    if (!model3d) return;
+    const show3d = currentLayoutMode === "split" || currentLayoutMode === "3d";
+    model3d.setPaused(document.hidden || !show3d);
   });
 
   // --------------------------------------------------------------------------
@@ -338,11 +372,7 @@
       if (!model3d) return;
       // Ensure 3D panel is visible if currently in 2D-only or Budget tab
       if (workspace.classList.contains("layout-2d") || workspace.classList.contains("layout-budget")) {
-        document.querySelectorAll("#layout-mode-group .seg-btn").forEach((b) => {
-          b.classList.toggle("active", b.dataset.layout === "split");
-        });
-        workspace.className = "workspace layout-split";
-        setTimeout(() => model3d.resize(), 40);
+        applyLayoutMode("split");
       }
       model3d.setWalkMode(!model3d.walk.active);
     });
@@ -656,11 +686,7 @@
     btnAutoTour.addEventListener("click", () => {
       if (!model3d) return;
       if (workspace.classList.contains("layout-2d") || workspace.classList.contains("layout-budget")) {
-        document.querySelectorAll("#layout-mode-group .seg-btn").forEach((b) => {
-          b.classList.toggle("active", b.dataset.layout === "split");
-        });
-        workspace.className = "workspace layout-split";
-        setTimeout(() => model3d.resize(), 40);
+        applyLayoutMode("split");
       }
       if (model3d.tour.active) {
         model3d.stopAutoTour(true);

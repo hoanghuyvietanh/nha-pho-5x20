@@ -330,10 +330,55 @@ html, body {
   font-weight: 500;
 }
 
-/* BUDGET PANEL */
+/* BUDGET PANEL — NATIVE WINDOW SCROLLING (ZERO NESTED SCROLL / ZERO BORDER-RADIUS CLIP JANK) */
+html.mode-budget {
+  height: auto;
+  overflow-y: auto;
+  overflow-x: clip;
+}
+
+body.mode-budget {
+  height: auto;
+  overflow: visible;
+}
+
+body.mode-budget .app-shell {
+  height: auto;
+  min-height: 100vh;
+}
+
+body.mode-budget .topbar {
+  position: sticky;
+  top: 0;
+}
+
+body.mode-budget .workspace {
+  display: block;
+  overflow: visible;
+  padding: 0;
+}
+
+body.mode-budget .panel-budget {
+  overflow: visible;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: #f8f5ef;
+}
+
+body.mode-budget .budget-scroll-wrap {
+  overflow: visible;
+  padding: 16px 18px 36px;
+}
+
+.panel-budget {
+  box-shadow: none;
+}
+
 .budget-scroll-wrap {
   flex: 1;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px 18px 28px;
   background: #f8f5ef;
 }
@@ -360,7 +405,6 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  box-shadow: var(--shadow-sm);
 }
 
 .kpi-card.kpi-primary {
@@ -421,7 +465,7 @@ html, body {
   border-radius: 9px;
   padding: 10px 12px;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 
 .pkg-card:hover {
@@ -550,7 +594,6 @@ html, body {
   border: 1px solid var(--border);
   border-radius: 11px;
   overflow: hidden;
-  box-shadow: var(--shadow-sm);
 }
 
 .budget-cat-head {
@@ -598,12 +641,19 @@ html, body {
 }
 
 .budget-table-scroll {
-  overflow-x: auto;
+  overflow-x: visible;
+}
+
+@media (max-width: 780px) {
+  .budget-table-scroll {
+    overflow-x: auto;
+  }
 }
 
 .budget-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 12.5px;
 }
 
@@ -626,10 +676,6 @@ html, body {
 
 .budget-table tbody tr:last-child td {
   border-bottom: none;
-}
-
-.budget-table tbody tr:hover {
-  background: #fdfaf4;
 }
 
 .budget-table tr.row-excluded {
@@ -1326,9 +1372,9 @@ html, body {
 /* ROOM INSPECTOR CARD */
 .room-inspector {
   position: absolute;
-  top: 12px;
+  top: 48px;
   right: 12px;
-  width: 270px;
+  width: 266px;
   background: rgba(253, 251, 247, 0.96);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-strong);
@@ -1708,6 +1754,12 @@ html, body {
     font-size: 10.5px;
   }
   .style-popover {
+    top: 44px;
+    right: 8px;
+    left: 8px;
+    width: auto;
+  }
+  .room-inspector {
     top: 44px;
     right: 8px;
     left: 8px;

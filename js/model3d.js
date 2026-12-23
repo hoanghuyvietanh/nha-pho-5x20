@@ -70,6 +70,12 @@
       this.emissiveLampMats = [];
       this.starField = null;
 
+      // Performance: Pause 3D completely when hidden (Budget/2D tab) & on-demand rendering when idle
+      this.paused = false;
+      this._rafId = null;
+      this._renderFramesLeft = 60;
+      this._clock = new THREE.Clock();
+
       this.initThree();
       this.createMaterials();
       this.initWalkInputs();
@@ -92,6 +98,8 @@
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
       this.renderer.outputEncoding = THREE.sRGBEncoding;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 0.94;
@@ -109,12 +117,16 @@
 
       // Cancel camera fly-to immediately if the user grabs the camera manually
       this.controls.addEventListener("start", () => {
+        this.wakeRender(50);
         this.planFramed = false;
         if (this.flyAnim) this.flyAnim = null;
         if (this.tour.active && !this.tour.paused) {
           this.tour.paused = true;
           this.emitTourState();
         }
+      });
+      this.controls.addEventListener("change", () => {
+        this.wakeRender(25);
       });
 
       // Lighting (Day + Soft Shadows + Warm Interior Bounce Fill)
@@ -499,6 +511,7 @@
         c.offsetHSL(0, 0, -0.04);
         this.mats.wallExt.color.copy(c);
       }
+      this.wakeRender(6);
     }
 
     applyFloorPreset(preset) {
@@ -510,6 +523,34 @@
       this.mats.oak.bumpMap = pair.bump;
       this.mats.oak.roughness = pair.roughness;
       this.mats.oak.needsUpdate = true;
+      this.wakeRender(6);
+    }
+
+    requestShadowUpdate() {
+      if (this.renderer && this.renderer.shadowMap) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+      this.wakeRender(8);
+    }
+
+    wakeRender(frames = 30) {
+      this._renderFramesLeft = Math.max(this._renderFramesLeft || 0, frames);
+    }
+
+    setPaused(paused) {
+      const next = !!paused;
+      if (this.paused === next) return;
+      this.paused = next;
+      if (next) {
+        if (this._rafId) {
+          cancelAnimationFrame(this._rafId);
+          this._rafId = null;
+        }
+      } else {
+        this._clock.getDelta();
+        this.wakeRender(30);
+        if (!this._rafId) this.startLoop();
+      }
     }
 
     setData(data) {
@@ -524,9 +565,23 @@
     }
 
     clearGroup(group) {
+      const sharedMats = new Set(Object.values(this.mats || {}));
+      group.traverse((obj) => {
+        if (obj.geometry && !obj.geometry.userData?.shared) {
+          obj.geometry.dispose();
+        }
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((mat) => {
+            if (!mat || sharedMats.has(mat) || mat.userData?.shared) return;
+            if (mat.map) mat.map.dispose();
+            if (mat.bumpMap) mat.bumpMap.dispose();
+            mat.dispose();
+          });
+        }
+      });
       while (group.children.length > 0) {
-        const child = group.children[0];
-        group.remove(child);
+        group.remove(group.children[0]);
       }
     }
 
@@ -574,6 +629,7 @@
       if (this.selectedRoomId) {
         this.highlightRoomById(this.selectedRoomId);
       }
+      this.requestShadowUpdate();
     }
 
     buildFloor3D(floor) {
@@ -873,6 +929,7 @@
         this.renderer.toneMappingExposure = 0.94;
         this.updateSun(this.sunHour, this.sunSeason);
       }
+      this.requestShadowUpdate();
     }
 
     createSlabWithHole(bounds, hole, thickness, material) {
@@ -1670,9 +1727,35 @@
       }
 
       if (this.selectedRoomId) this.highlightRoomById(this.selectedRoomId);
+      // Căn lại vùng bóng đổ phủ kín cả 2 tầng khi đặt song song ở chế độ Toàn cảnh 2 tầng
+      this.syncShadowBounds(isPlan);
+      this.requestShadowUpdate();
       if (isPlan && this.lastViewMode !== "cutaway-all") this.framePlan(true);
       this.planFramed = isPlan && this.planFramed;
       this.lastViewMode = this.viewMode;
+    }
+
+    syncShadowBounds(isPlan) {
+      if (!this.sunLight) return;
+      const targetZ = isPlan ? 5.8 : 2.5;
+      const targetY = isPlan ? 0.8 : 1.5;
+      const d = isPlan ? 17.5 : 14.0;
+      const cam = this.sunLight.shadow.camera;
+      const changed = Math.abs(this.sunLight.target.position.z - targetZ) > 0.05 || Math.abs(cam.right - d) > 0.05;
+      if (!changed) return;
+
+      this.sunLight.target.position.set(10, targetY, targetZ);
+      cam.left = -d;
+      cam.right = d;
+      cam.top = d;
+      cam.bottom = -d;
+      cam.updateProjectionMatrix();
+
+      if (this.nightMode) {
+        this.sunLight.position.set(-8, 19, targetZ + 13.5);
+      } else {
+        this.updateSun(this.sunHour, this.sunSeason);
+      }
     }
 
     /** Đặt camera nhìn từ trên xuống, vừa khít 2 mặt bằng (màn hình dọc thì xoay 90°) */
@@ -1728,6 +1811,7 @@
     setShowAirflow(val) {
       this.showAirflow = val;
       if (this.airflowGroup) this.airflowGroup.visible = val && this.viewMode !== "cutaway-all" && !this.walk.active;
+      this.wakeRender(10);
     }
 
     /**
@@ -1770,8 +1854,8 @@
       const dirZ = -Math.sin(rel) * Math.cos(elevRad);
       const dirY = Math.sin(elevRad);
 
-      const cx = 10;
-      const cz = 2.5;
+      const cx = this.sunLight.target.position.x || 10;
+      const cz = this.sunLight.target.position.z || 2.5;
       this.sunLight.position.set(cx + dirX * dist, dirY * dist, cz + dirZ * dist);
       this.sunOrb.position.set(cx + dirX * 22, Math.max(1.2, dirY * 22), cz + dirZ * 22);
 
@@ -1796,6 +1880,7 @@
         this.scene.fog.color.setHex(0xe4eef4);
       }
 
+      this.requestShadowUpdate();
       return { elevDeg, azDeg };
     }
 
@@ -1844,6 +1929,7 @@
     // BƯỚC 2: CAMERA BAY MƯỢT VÀO PHÒNG & CHẾ ĐỘ THAM QUAN TỰ ĐỘNG
     // ========================================================================
     flyToPose(toPos, toTarget, duration = 1.05, arcHeight = 0.9) {
+      this.wakeRender(90);
       this.flyAnim = {
         fromPos: this.camera.position.clone(),
         toPos: toPos.clone(),
@@ -1886,11 +1972,11 @@
         return { pos: new THREE.Vector3(21.4, fy + 3.4, 4.4), target: new THREE.Vector3(cx, fy + 0.85, 2.3) };
       }
 
-      // Interior rooms large enough to fly right INSIDE cleanly (zero walls between camera & room!)
+      // Interior rooms large enough to fly right INSIDE cleanly (centered at doorway runway so wardrobe never blocks!)
       if (room.w >= 2.1 && room.d >= 3.0) {
         return {
-          pos: new THREE.Vector3(room.x + 0.42, fy + 2.1, room.z + room.d - 0.36),
-          target: new THREE.Vector3(cx + 0.25, fy + 0.8, room.z + room.d * 0.34)
+          pos: new THREE.Vector3(cx, fy + 2.05, room.z + room.d - 0.30),
+          target: new THREE.Vector3(cx, fy + 0.78, room.z + room.d * 0.32)
         };
       }
 
@@ -2070,10 +2156,12 @@
             room.z + room.d / 2 + fg.position.z
           );
           this.highlightMesh.visible = true;
+          this.wakeRender(6);
           return;
         }
       }
       this.highlightMesh.visible = false;
+      this.wakeRender(6);
     }
 
     handleClick(e) {
@@ -2098,6 +2186,7 @@
     }
 
     resize() {
+      if (this.paused) return;
       const w = this.container.clientWidth;
       const h = this.container.clientHeight;
       if (w < 10 || h < 10) return;
@@ -2105,13 +2194,26 @@
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
       if (this.planFramed && this.viewMode === "cutaway-all" && !this.flyAnim) this.framePlan(true);
+      this.wakeRender(10);
     }
 
     startLoop() {
-      const clock = new THREE.Clock();
+      if (this._rafId) cancelAnimationFrame(this._rafId);
       const tick = () => {
-        requestAnimationFrame(tick);
-        const dt = Math.min(clock.getDelta(), 0.05);
+        if (this.paused) {
+          this._rafId = null;
+          return;
+        }
+        this._rafId = requestAnimationFrame(tick);
+        const dt = Math.min(this._clock.getDelta(), 0.05);
+
+        const airflowActive = this.showAirflow && this.airflowGroup && this.airflowGroup.visible && this.airflowParticles.length > 0;
+        const continuous = (this.walk && this.walk.active) || (this.tour && this.tour.active && !this.tour.paused) || !!this.flyAnim || airflowActive;
+
+        if (!continuous && this._renderFramesLeft <= 0) {
+          return; // Idle: 0% GPU draw cost until next interaction!
+        }
+        if (this._renderFramesLeft > 0) this._renderFramesLeft--;
 
         if (this.walk && this.walk.active) {
           this.updateWalkMode(dt);
@@ -2121,7 +2223,7 @@
         }
 
         // Animate 3D airflow beads along natural ventilation paths
-        if (this.showAirflow && this.airflowParticles.length > 0) {
+        if (airflowActive) {
           for (const p of this.airflowParticles) {
             p.t = (p.t + dt * p.speed) % 1;
             p.curve.getPointAt(p.t, p.mesh.position);
@@ -2138,7 +2240,7 @@
 
         this.renderer.render(this.scene, this.camera);
       };
-      tick();
+      this._rafId = requestAnimationFrame(tick);
     }
 
     // ========================================================================
@@ -2215,6 +2317,7 @@
       this.animatedSliders.forEach((s) => {
         s.mesh.position.x = open ? s.xOpen : s.xClosed;
       });
+      this.requestShadowUpdate();
     }
 
     buildWalkColliders() {

@@ -71,3 +71,6 @@ pnpm-debug.log*
 node_modules/
 dist/
 build/
+
+# Ảnh chụp kiểm thử tạm thời
+toan-canh-moi.png

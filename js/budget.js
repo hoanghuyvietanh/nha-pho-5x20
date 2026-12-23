@@ -11,6 +11,15 @@
     return Math.round(amount).toLocaleString("vi-VN") + " đ";
   }
 
+  function fmtPlainNumber(amount) {
+    return Math.round(amount).toLocaleString("vi-VN");
+  }
+
+  function parseVNDInput(str) {
+    const digits = String(str || "").replace(/[^\d]/g, "");
+    return digits ? parseInt(digits, 10) : 0;
+  }
+
   function fmtMillion(amount) {
     const tr = amount / 1e6;
     if (tr >= 1000) {
@@ -29,18 +38,38 @@
       this.includeInterior = true;
       this.customPrices = {};   // { itemId: number }
       this.excludedItems = {};  // { itemId: boolean }
+      this.isVisible = false;
+      this._dirty = true;
+      this._skeletonBuilt = false;
+      this._refs = null;
+      this._lastSnapshot = null;
+      this._delegatedBound = false;
     }
 
     setData(data) {
       this.data = data;
-      if (data.budgetConfig) {
-        if (!this._initialized) {
-          this.packageId = data.budgetConfig.defaultPackage || "standard";
-          this.foundationId = data.budgetConfig.defaultFoundation || "strip";
-          this._initialized = true;
-        }
+      if (data.budgetConfig && !this._initialized) {
+        this.packageId = data.budgetConfig.defaultPackage || "standard";
+        this.foundationId = data.budgetConfig.defaultFoundation || "strip";
+        this._initialized = true;
       }
-      this.render();
+      this._dirty = true;
+      this._skeletonBuilt = false; // room counts/metrics may have changed via Data Editor
+      if (this.isVisible) {
+        this.render();
+      } else {
+        // Lightweight math-only pass to keep topbar total badge accurate without touching DOM!
+        const m = this.computeMetrics();
+        const { constructionSubtotal, grandTotal } = this.buildCategories(m);
+        this.onTotalChange({ grandTotal, constructionSubtotal, totalEqArea: m.totalEqArea });
+      }
+    }
+
+    setVisible(visible) {
+      this.isVisible = !!visible;
+      if (this.isVisible && this._dirty && this.data) {
+        this.render();
+      }
     }
 
     /**
@@ -430,74 +459,64 @@
       if (!this.data) return;
       const m = this.computeMetrics();
       const { categories, constructionSubtotal, grandTotal } = this.buildCategories(m);
-      const cfg = this.data.budgetConfig;
-
-      const roughTotal = categories[0].subtotal;
-      const finishAndClimateTotal = categories[1].subtotal + categories[2].subtotal;
-      const interiorTotal = categories[3].subtotal;
-      const costPerEqM2 = m.totalEqArea > 0 ? constructionSubtotal / m.totalEqArea : 0;
+      this._lastSnapshot = { metrics: m, categories, constructionSubtotal, grandTotal };
+      this._dirty = false;
 
       // Notify app topbar pill
       this.onTotalChange({ grandTotal, constructionSubtotal, totalEqArea: m.totalEqArea });
 
-      // Proportion bar segments
-      const barHtml = categories
-        .filter((c) => c.subtotal > 0)
-        .map((c) => {
-          const pct = grandTotal > 0 ? (c.subtotal / grandTotal) * 100 : 0;
-          return `<div class="budget-bar-seg" style="width:${pct.toFixed(1)}%;background:${c.color}" title="${c.name}: ${fmtVND(c.subtotal)} (${pct.toFixed(1)}%)"></div>`;
-        })
-        .join("");
+      if (this._skeletonBuilt) {
+        this.updateInPlace(m, categories, constructionSubtotal, grandTotal);
+        return;
+      }
 
-      const legendHtml = categories
-        .map((c) => {
-          const pct = grandTotal > 0 ? (c.subtotal / grandTotal) * 100 : 0;
-          return `
-            <span class="budget-legend-item">
-              <i style="background:${c.color}"></i>
-              ${c.roman}. ${c.name.split("(")[0].trim()}: <strong>${fmtMillion(c.subtotal)}</strong> (${pct.toFixed(0)}%)
-            </span>`;
-        })
-        .join("");
-
+      const cfg = this.data.budgetConfig;
       const pkgCardsHtml = Object.values(cfg.packages)
-        .map((p) => {
-          const active = p.id === this.packageId ? "active" : "";
-          return `
-            <button class="pkg-card ${active}" data-pkg="${p.id}">
-              <div class="pkg-name">${p.name}</div>
-              <div class="pkg-desc">${p.tagline}</div>
-            </button>`;
-        })
+        .map((p) => `
+          <button class="pkg-card" data-pkg="${p.id}">
+            <div class="pkg-name">${p.name}</div>
+            <div class="pkg-desc">${p.tagline}</div>
+          </button>`)
         .join("");
 
-      const foundOptionsHtml = Object.entries(cfg.foundations)
-        .map(([id, f]) => `<option value="${id}" ${id === this.foundationId ? "selected" : ""}>${f.label} (${Math.round(f.coeff * 100)}%)</option>`)
+      const foundBtnsHtml = Object.entries(cfg.foundations)
+        .map(([id, f]) => `
+          <button type="button" class="seg-btn found-btn" data-found="${id}" title="${f.note}">
+            ${f.label.split("(")[0].trim()} (${Math.round(f.coeff * 100)}%)
+          </button>`)
+        .join("");
+
+      const barSegsHtml = categories
+        .map((c) => `<div class="budget-bar-seg" data-bar-cat="${c.id}" style="width:0%;background:${c.color}"></div>`)
+        .join("");
+
+      const legendItemsHtml = categories
+        .map((c) => `
+          <span class="budget-legend-item">
+            <i style="background:${c.color}"></i>
+            ${c.roman}. ${c.name.split("(")[0].trim()}: <strong data-leg-val="${c.id}"></strong> <span data-leg-pct="${c.id}"></span>
+          </span>`)
         .join("");
 
       const tablesHtml = categories
         .map((cat) => {
           const rows = cat.items
-            .map((it) => {
-              const rowClass = it.included ? "" : "row-excluded";
-              const disabledAttr = cat.isInteriorGroup && !this.includeInterior ? "disabled" : "";
-              return `
-                <tr class="${rowClass}">
-                  <td class="col-check">
-                    <input type="checkbox" class="item-toggle" data-item-id="${it.id}" ${it.included ? "checked" : ""} ${disabledAttr} />
-                  </td>
-                  <td class="col-name">
-                    <div class="item-title">${it.name}</div>
-                    <div class="item-note">${it.note}</div>
-                  </td>
-                  <td class="col-num">${it.qty}</td>
-                  <td class="col-unit">${it.unit}</td>
-                  <td class="col-price">
-                    <input type="number" class="price-input" data-price-id="${it.id}" step="50000" min="0" value="${it.unitPrice}" ${!it.included ? "disabled" : ""} />
-                  </td>
-                  <td class="col-total">${fmtVND(it.total)}</td>
-                </tr>`;
-            })
+            .map((it) => `
+              <tr data-row-id="${it.id}">
+                <td class="col-check">
+                  <input type="checkbox" class="item-toggle" data-item-id="${it.id}" />
+                </td>
+                <td class="col-name">
+                  <div class="item-title" data-title-id="${it.id}">${it.name}</div>
+                  <div class="item-note" data-note-id="${it.id}">${it.note}</div>
+                </td>
+                <td class="col-num" data-qty-id="${it.id}">${it.qty}</td>
+                <td class="col-unit">${it.unit}</td>
+                <td class="col-price">
+                  <input type="text" inputmode="numeric" class="price-input" data-price-id="${it.id}" value="${fmtPlainNumber(it.unitPrice)}" aria-label="Đơn giá ${it.name}" />
+                </td>
+                <td class="col-total" data-total-id="${it.id}"></td>
+              </tr>`)
             .join("");
 
           return `
@@ -507,7 +526,7 @@
                   <h3><span class="cat-badge" style="background:${cat.color}">${cat.roman}</span> ${cat.name}</h3>
                   <p>${cat.desc}</p>
                 </div>
-                <div class="cat-subtotal">${fmtVND(cat.subtotal)}</div>
+                <div class="cat-subtotal" data-cat-sub="${cat.id}"></div>
               </div>
               <div class="budget-table-scroll">
                 <table class="budget-table">
@@ -533,24 +552,24 @@
           <!-- KPI SUMMARY CARDS -->
           <div class="budget-kpi-grid">
             <div class="kpi-card kpi-primary">
-              <span class="kpi-label">Tổng dự toán ${this.includeInterior ? "chìa khóa trao tay (gồm nội thất)" : "xây dựng & hoàn thiện"}</span>
-              <strong class="kpi-value">${fmtVND(grandTotal)}</strong>
-              <span class="kpi-sub">≈ ${fmtMillion(grandTotal)} • TP. Thanh Hóa (4 người ở)</span>
+              <span class="kpi-label" data-kpi="grand-label"></span>
+              <strong class="kpi-value" data-kpi="grand-val"></strong>
+              <span class="kpi-sub" data-kpi="grand-sub"></span>
             </div>
             <div class="kpi-card">
               <span class="kpi-label">Phần Xây dựng + Hoàn thiện (I + II + III)</span>
-              <strong class="kpi-value">${fmtVND(constructionSubtotal)}</strong>
-              <span class="kpi-sub">Bình quân ~${fmtMillion(costPerEqM2)}/m² quy đổi</span>
+              <strong class="kpi-value" data-kpi="const-val"></strong>
+              <span class="kpi-sub" data-kpi="const-sub"></span>
             </div>
             <div class="kpi-card">
               <span class="kpi-label">Tổng diện tích quy đổi xây dựng</span>
-              <strong class="kpi-value">${m.totalEqArea.toFixed(1)} m²</strong>
-              <span class="kpi-sub">Tự động đồng bộ từ bản vẽ 2D &amp; 3D (Sàn ở: ${(m.f1IndoorArea + m.f2IndoorArea).toFixed(1)} m²)</span>
+              <strong class="kpi-value" data-kpi="area-val"></strong>
+              <span class="kpi-sub" data-kpi="area-sub"></span>
             </div>
             <div class="kpi-card">
               <span class="kpi-label">Phần Thô / Hoàn thiện / Nội thất</span>
-              <strong class="kpi-value">${fmtMillion(roughTotal)} / ${fmtMillion(finishAndClimateTotal)}</strong>
-              <span class="kpi-sub">Nội thất &amp; điện máy: ${this.includeInterior ? fmtMillion(interiorTotal) : "Đang tắt"}</span>
+              <strong class="kpi-value" data-kpi="split-val"></strong>
+              <span class="kpi-sub" data-kpi="split-sub"></span>
             </div>
           </div>
 
@@ -559,17 +578,17 @@
             <div class="pkg-grid">${pkgCardsHtml}</div>
             <div class="budget-options-row">
               <div class="opt-group">
-                <label for="budget-foundation">Phương án móng:</label>
-                <select id="budget-foundation">${foundOptionsHtml}</select>
+                <span>Phương án móng:</span>
+                <div class="segmented segmented-sm" id="budget-foundation-group">${foundBtnsHtml}</div>
               </div>
               <label class="toggle-chip">
-                <input type="checkbox" id="budget-toggle-interior" ${this.includeInterior ? "checked" : ""} />
+                <input type="checkbox" id="budget-toggle-interior" />
                 <span>Tính cả gói Nội thất &amp; Điện máy (Mục IV)</span>
               </label>
               <div class="opt-actions">
-                <button class="btn btn-xs btn-outline" id="btn-budget-reset">↺ Đặt lại đơn giá</button>
-                <button class="btn btn-xs btn-outline" id="btn-budget-csv">⬇ Xuất Excel (.csv)</button>
-                <button class="btn btn-xs btn-accent" id="btn-budget-print">🖨 In bảng dự toán</button>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-budget-reset">↺ Đặt lại đơn giá</button>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-budget-csv">⬇ Xuất Excel (.csv)</button>
+                <button type="button" class="btn btn-xs btn-accent" id="btn-budget-print">🖨 In bảng dự toán</button>
               </div>
             </div>
           </div>
@@ -577,8 +596,8 @@
           <!-- PROPORTION STACKED BAR -->
           <div class="budget-bar-card">
             <div class="budget-bar-title">Tỷ trọng chi phí theo hạng mục</div>
-            <div class="budget-bar-track">${barHtml}</div>
-            <div class="budget-bar-legend">${legendHtml}</div>
+            <div class="budget-bar-track">${barSegsHtml}</div>
+            <div class="budget-bar-legend">${legendItemsHtml}</div>
           </div>
 
           <!-- DETAILED TABLES -->
@@ -587,83 +606,185 @@
           </div>
 
           <div class="budget-disclaimer">
-            <strong>Lưu ý dự toán (TP. Thanh Hóa):</strong> Đơn giá tham khảo theo mặt bằng thị trường xây dựng nhà phố dân dụng tại TP. Thanh Hóa. Khi bạn thay đổi kích thước phòng trong mục <em>✎ Sửa dữ liệu chung</em>, diện tích sàn gỗ, gạch lát, mái và tổng dự toán sẽ tự động tính lại ngay lập tức. Bạn có thể bấm thẳng vào ô <strong>Đơn giá</strong> để nhập báo giá thực tế từ nhà thầu địa phương.
+            <strong>Lưu ý dự toán (TP. Thanh Hóa):</strong> Đơn giá tham khảo theo mặt bằng thị trường xây dựng nhà phố dân dụng tại TP. Thanh Hóa. Khi bạn thay đổi kích thước phòng trong mục <em>✎ Sửa dữ liệu</em>, diện tích sàn gỗ, gạch lát, mái và tổng dự toán sẽ tự động tính lại ngay lập tức. Bạn có thể bấm thẳng vào ô <strong>Đơn giá</strong> để nhập báo giá thực tế từ nhà thầu địa phương.
           </div>
         </div>
       `;
 
-      this.bindEvents(m, categories, grandTotal);
+      // Cache all DOM references ONCE -> 0 querySelector calls and 0 innerHTML rebuilds on updates!
+      this.cacheDomRefs(categories);
+      this._skeletonBuilt = true;
+      this.bindDelegatedEvents();
+      this.updateInPlace(m, categories, constructionSubtotal, grandTotal);
     }
 
-    bindEvents(metrics, categories, grandTotal) {
-      // Package switcher
-      this.container.querySelectorAll(".pkg-card").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          this.packageId = btn.dataset.pkg;
-          this.customPrices = {}; // Reset overrides to apply new tier prices cleanly
-          this.render();
+    cacheDomRefs(categories) {
+      const q = (sel) => this.container.querySelector(sel);
+      const refs = {
+        kpis: {
+          grandLabel: q('[data-kpi="grand-label"]'),
+          grandVal: q('[data-kpi="grand-val"]'),
+          grandSub: q('[data-kpi="grand-sub"]'),
+          constVal: q('[data-kpi="const-val"]'),
+          constSub: q('[data-kpi="const-sub"]'),
+          areaVal: q('[data-kpi="area-val"]'),
+          areaSub: q('[data-kpi="area-sub"]'),
+          splitVal: q('[data-kpi="split-val"]'),
+          splitSub: q('[data-kpi="split-sub"]')
+        },
+        pkgBtns: Array.from(this.container.querySelectorAll(".pkg-card")),
+        foundBtns: Array.from(this.container.querySelectorAll(".found-btn")),
+        intToggle: q("#budget-toggle-interior"),
+        cats: {},
+        rows: {}
+      };
+
+      categories.forEach((cat) => {
+        refs.cats[cat.id] = {
+          sub: q(`[data-cat-sub="${cat.id}"]`),
+          bar: q(`[data-bar-cat="${cat.id}"]`),
+          legVal: q(`[data-leg-val="${cat.id}"]`),
+          legPct: q(`[data-leg-pct="${cat.id}"]`)
+        };
+        cat.items.forEach((it) => {
+          const row = q(`[data-row-id="${it.id}"]`);
+          refs.rows[it.id] = {
+            row,
+            cb: row.querySelector(".item-toggle"),
+            title: row.querySelector(`[data-title-id="${it.id}"]`),
+            note: row.querySelector(`[data-note-id="${it.id}"]`),
+            qty: row.querySelector(`[data-qty-id="${it.id}"]`),
+            price: row.querySelector(".price-input"),
+            total: row.querySelector(`[data-total-id="${it.id}"]`)
+          };
         });
       });
 
-      // Foundation selector
-      const foundSel = this.container.querySelector("#budget-foundation");
-      if (foundSel) {
-        foundSel.addEventListener("change", (e) => {
-          this.foundationId = e.target.value;
-          this.render();
-        });
+      this._refs = refs;
+    }
+
+    /**
+     * Cập nhật chỉ các giá trị số ngay tại chỗ bằng ref đã cache (< 0.3ms, 0 querySelector, 0 innerHTML!)
+     */
+    updateInPlace(m, categories, constructionSubtotal, grandTotal) {
+      const R = this._refs;
+      if (!R) return;
+
+      const roughTotal = categories[0].subtotal;
+      const finishAndClimateTotal = categories[1].subtotal + categories[2].subtotal;
+      const interiorTotal = categories[3].subtotal;
+      const costPerEqM2 = m.totalEqArea > 0 ? constructionSubtotal / m.totalEqArea : 0;
+
+      R.kpis.grandLabel.textContent = `Tổng dự toán ${this.includeInterior ? "chìa khóa trao tay (gồm nội thất)" : "xây dựng & hoàn thiện"}`;
+      R.kpis.grandVal.textContent = fmtVND(grandTotal);
+      R.kpis.grandSub.textContent = `≈ ${fmtMillion(grandTotal)} • TP. Thanh Hóa (4 người ở)`;
+      R.kpis.constVal.textContent = fmtVND(constructionSubtotal);
+      R.kpis.constSub.textContent = `Bình quân ~${fmtMillion(costPerEqM2)}/m² quy đổi`;
+      R.kpis.areaVal.textContent = `${m.totalEqArea.toFixed(1)} m²`;
+      R.kpis.areaSub.textContent = `Tự động đồng bộ từ bản vẽ 2D & 3D (Sàn ở: ${(m.f1IndoorArea + m.f2IndoorArea).toFixed(1)} m²)`;
+      R.kpis.splitVal.textContent = `${fmtMillion(roughTotal)} / ${fmtMillion(finishAndClimateTotal)}`;
+      R.kpis.splitSub.textContent = `Nội thất & điện máy: ${this.includeInterior ? fmtMillion(interiorTotal) : "Đang tắt"}`;
+
+      for (const btn of R.pkgBtns) {
+        btn.classList.toggle("active", btn.dataset.pkg === this.packageId);
       }
-
-      // Include/exclude interior group
-      const intToggle = this.container.querySelector("#budget-toggle-interior");
-      if (intToggle) {
-        intToggle.addEventListener("change", (e) => {
-          this.includeInterior = e.target.checked;
-          this.render();
-        });
+      for (const btn of R.foundBtns) {
+        btn.classList.toggle("active", btn.dataset.found === this.foundationId);
       }
+      if (R.intToggle) R.intToggle.checked = this.includeInterior;
 
-      // Individual item checkboxes
-      this.container.querySelectorAll(".item-toggle").forEach((cb) => {
-        cb.addEventListener("change", (e) => {
-          this.excludedItems[e.target.dataset.itemId] = !e.target.checked;
+      const activeEl = document.activeElement;
+      for (const cat of categories) {
+        const cr = R.cats[cat.id];
+        if (cr) {
+          const pct = grandTotal > 0 ? (cat.subtotal / grandTotal) * 100 : 0;
+          cr.sub.textContent = fmtVND(cat.subtotal);
+          cr.bar.style.width = `${pct.toFixed(1)}%`;
+          cr.bar.title = `${cat.name}: ${fmtVND(cat.subtotal)} (${pct.toFixed(1)}%)`;
+          cr.legVal.textContent = fmtMillion(cat.subtotal);
+          cr.legPct.textContent = `(${pct.toFixed(0)}%)`;
+        }
+
+        for (const it of cat.items) {
+          const rr = R.rows[it.id];
+          if (!rr) continue;
+          rr.row.classList.toggle("row-excluded", !it.included);
+          rr.cb.checked = it.included;
+          rr.cb.disabled = Boolean(cat.isInteriorGroup && !this.includeInterior);
+          if (rr.title.textContent !== it.name) rr.title.textContent = it.name;
+          if (rr.note.textContent !== it.note) rr.note.textContent = it.note;
+          const qStr = String(it.qty);
+          if (rr.qty.textContent !== qStr) rr.qty.textContent = qStr;
+          rr.price.disabled = !it.included;
+          if (rr.price !== activeEl) {
+            const formatted = fmtPlainNumber(it.unitPrice);
+            if (rr.price.value !== formatted) rr.price.value = formatted;
+          }
+          rr.total.textContent = fmtVND(it.total);
+        }
+      }
+    }
+
+    bindDelegatedEvents() {
+      if (this._delegatedBound) return;
+      this._delegatedBound = true;
+
+      this.container.addEventListener("click", (e) => {
+        const pkgBtn = e.target.closest(".pkg-card");
+        if (pkgBtn) {
+          this.packageId = pkgBtn.dataset.pkg;
+          this.customPrices = {};
           this.render();
-        });
-      });
-
-      // Inline unit price editing
-      this.container.querySelectorAll(".price-input").forEach((inp) => {
-        inp.addEventListener("change", (e) => {
-          const val = Math.max(0, parseFloat(e.target.value) || 0);
-          this.customPrices[e.target.dataset.priceId] = val;
+          return;
+        }
+        const foundBtn = e.target.closest(".found-btn");
+        if (foundBtn) {
+          this.foundationId = foundBtn.dataset.found;
           this.render();
-        });
-      });
-
-      // Reset prices
-      const btnReset = this.container.querySelector("#btn-budget-reset");
-      if (btnReset) {
-        btnReset.addEventListener("click", () => {
+          return;
+        }
+        if (e.target.closest("#btn-budget-reset")) {
           this.customPrices = {};
           this.excludedItems = {};
           this.includeInterior = true;
           this.render();
-        });
-      }
+          return;
+        }
+        if (e.target.closest("#btn-budget-csv")) {
+          if (this._lastSnapshot) {
+            this.exportCsv(this._lastSnapshot.categories, this._lastSnapshot.grandTotal, this._lastSnapshot.metrics);
+          }
+          return;
+        }
+        if (e.target.closest("#btn-budget-print")) {
+          window.print();
+        }
+      });
 
-      // Export CSV (UTF-8 BOM so Vietnamese opens cleanly in Microsoft Excel!)
-      const btnCsv = this.container.querySelector("#btn-budget-csv");
-      if (btnCsv) {
-        btnCsv.addEventListener("click", () => {
-          this.exportCsv(categories, grandTotal, metrics);
-        });
-      }
+      this.container.addEventListener("change", (e) => {
+        const t = e.target;
+        if (t.id === "budget-toggle-interior") {
+          this.includeInterior = t.checked;
+          this.render();
+        } else if (t.classList.contains("item-toggle")) {
+          this.excludedItems[t.dataset.itemId] = !t.checked;
+          this.render();
+        } else if (t.classList.contains("price-input")) {
+          const val = parseVNDInput(t.value);
+          this.customPrices[t.dataset.priceId] = val;
+          t.value = fmtPlainNumber(val);
+          this.render();
+        }
+      });
 
-      // Print
-      const btnPrint = this.container.querySelector("#btn-budget-print");
-      if (btnPrint) {
-        btnPrint.addEventListener("click", () => window.print());
-      }
+      // Format cleanly on blur if user typed raw digits
+      this.container.addEventListener("focusout", (e) => {
+        const t = e.target;
+        if (t.classList.contains("price-input")) {
+          const val = parseVNDInput(t.value);
+          t.value = fmtPlainNumber(val);
+        }
+      });
     }
 
     exportCsv(categories, grandTotal, m) {

@@ -9,6 +9,9 @@
   const P = window.Model3DRenderer && window.Model3DRenderer.prototype;
   if (!P || !window.THREE) return;
   const TILE = 2.4; // 1 ô hoa văn = 2,4 m ngoài thực tế
+  const IS_MOBILE = window.innerWidth <= 768 || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  const TEX_HI = IS_MOBILE ? 512 : 1024;
+  const TEX_LO = IS_MOBILE ? 256 : 512;
 
   // Số ngẫu nhiên cố định để mỗi lần tải trang nhìn giống nhau
   const rng = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -20,7 +23,7 @@
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.encoding = linear ? THREE.LinearEncoding : THREE.sRGBEncoding;
-    t.anisotropy = 8;
+    t.anisotropy = IS_MOBILE ? 4 : 8;
     return t;
   }
 
@@ -85,14 +88,14 @@
   P.buildFloorTexturePair = function (kind, baseHex, grainHex) {
     if (kind === "tile") {
       return {
-        map: tex(1024, tileDraw(baseHex, grainHex, 4, 260)),
-        bump: tex(512, tileDraw("#dddddd", "#555555", 4, 0), true),
+        map: tex(TEX_HI, tileDraw(baseHex, grainHex, 4, IS_MOBILE ? 140 : 260)),
+        bump: tex(TEX_LO, tileDraw("#dddddd", "#555555", 4, 0), true),
         roughness: 0.22
       };
     }
     return {
-      map: tex(1024, woodDraw(baseHex, grainHex, 15)),
-      bump: tex(512, woodDraw("#cccccc", "#777777", 15), true),
+      map: tex(TEX_HI, woodDraw(baseHex, grainHex, 15)),
+      bump: tex(TEX_LO, woodDraw("#cccccc", "#777777", 15), true),
       roughness: 0.38
     };
   };
@@ -102,15 +105,16 @@
     createMaterials.call(this);
     const m = this.mats;
     const set = (mat, map, rough) => {
+      if (mat.map && mat.map !== map) mat.map.dispose();
       mat.map = map;
       mat.color.set(0xffffff);
       mat.roughness = rough;
       mat.needsUpdate = true;
     };
-    set(m.oakDark, tex(512, woodDraw("#7d4f2c", "#3a2110", 4)), 0.42);
-    set(m.oakLight, tex(512, woodDraw("#cfa374", "#8a5e36", 3)), 0.44);
-    set(m.stone, tex(1024, tileDraw("#bdb6ac", "#8d877e", 6, 420)), 0.7);
-    set(m.deck, tex(1024, woodDraw("#9c6b40", "#4e3018", 20)), 0.6);
+    set(m.oakDark, tex(TEX_LO, woodDraw("#7d4f2c", "#3a2110", 4)), 0.42);
+    set(m.oakLight, tex(TEX_LO, woodDraw("#cfa374", "#8a5e36", 3)), 0.44);
+    set(m.stone, tex(TEX_HI, tileDraw("#bdb6ac", "#8d877e", 6, IS_MOBILE ? 220 : 420)), 0.7);
+    set(m.deck, tex(TEX_HI, woodDraw("#9c6b40", "#4e3018", 20)), 0.6);
 
     // Vải dệt
     const weave = tex(256, (ctx, S, r) => {
@@ -194,8 +198,11 @@
   const initThree = P.initThree;
   P.initThree = function () {
     initThree.call(this);
+    if (IS_MOBILE) {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    }
     this.scene.environment = buildEnvironment(this.renderer);
-    const size = window.innerWidth > 900 ? 4096 : 2048;
+    const size = IS_MOBILE ? 1024 : 2048;
     this.sunLight.shadow.mapSize.set(size, size);
     this.sunLight.shadow.radius = 2.5;
 
@@ -303,9 +310,12 @@
       s.quadraticCurveTo(0.052, 0, 0, 0.075);
       s.quadraticCurveTo(-0.052, 0, 0, -0.07);
       leafGeo = new THREE.ShapeGeometry(s, 5);
+      leafGeo.userData.shared = true;
     }
     const radius = mesh.geometry.parameters.radius;
-    const count = Math.round(Math.max(60, Math.min(230, radius * radius * 1400)));
+    const density = IS_MOBILE ? 750 : 1400;
+    const maxLeaves = IS_MOBILE ? 110 : 230;
+    const count = Math.round(Math.max(IS_MOBILE ? 36 : 60, Math.min(maxLeaves, radius * radius * density)));
     const mat = mesh.material.clone();
     mat.side = THREE.DoubleSide;
     mat.roughness = 0.6;
@@ -333,6 +343,7 @@
         ctx.fillRect(-S + 22, 22, S - 44, S - 44);
       });
       shadowMat = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.42, depthWrite: false });
+      shadowMat.userData.shared = true;
     }
     const m = new THREE.Mesh(new THREE.PlaneGeometry(item.w * 1.35, item.d * 1.35), shadowMat);
     m.rotation.x = -Math.PI / 2;
@@ -394,11 +405,13 @@
       const p = child.geometry.parameters;
       if (child.geometry.type === "DodecahedronGeometry" && foliage.includes(child.material)) {
         g.add(leaves(child, i + Math.round(item.x * 10)));
+        child.geometry.dispose();
         g.remove(child);
       } else if (child.geometry.type === "BoxGeometry") {
         const min = Math.min(p.width, p.height, p.depth);
         if (min < 0.03 || item.type === "rug") return;
         const r = soft.includes(child.material) ? Math.min(0.08, min * 0.45) : Math.min(0.012, min * 0.3);
+        child.geometry.dispose();
         child.geometry = roundedBox(p.width, p.height, p.depth, r);
       }
     });
