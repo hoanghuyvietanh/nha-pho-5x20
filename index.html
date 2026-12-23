@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thiết Kế Nhà Phố 5×20m — Phương Án 1 (2D SVG & 3D Three.js)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- HEADER -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">5×20m</div>
+        <div class="brand-text">
+          <h1 id="project-title">Nhà Phố 5×20m — Phương Án 1</h1>
+          <p id="project-subtitle">2 Tầng • 4 Phòng Ngủ • Hướng Tây Nam • TP. Thanh Hóa • 4 Người • Ấm cúng Hiện đại</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="segmented" id="layout-mode-group" role="group" aria-label="Chế độ hiển thị">
+          <button class="seg-btn active" data-layout="split">2D + 3D</button>
+          <button class="seg-btn" data-layout="2d">2D</button>
+          <button class="seg-btn" data-layout="3d">3D</button>
+          <button class="seg-btn" data-layout="budget">₫ Dự toán <span class="budget-pill-inline" id="topbar-budget-badge"></span></button>
+        </div>
+
+        <button class="btn btn-outline" id="btn-climate-modal" title="Giải pháp nắng gió hướng Tây Nam tại Thanh Hóa">
+          ☀ Nắng &amp; Gió
+        </button>
+        <button class="btn btn-accent" id="btn-open-editor" title="Chỉnh sửa file dữ liệu chung — cập nhật đồng thời cả 2D và 3D">
+          ✎ Sửa dữ liệu
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace layout-split" id="workspace">
+      <!-- PANEL 2D SVG -->
+      <section class="panel panel-2d" id="panel-2d">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="dot dot-2d"></span>
+            <h2>Mặt bằng 2D (SVG đúng tỷ lệ)</h2>
+          </div>
+          <div class="panel-controls">
+            <div class="segmented segmented-sm" id="floor-2d-group">
+              <button class="seg-btn active" data-floor2d="both">Cả 2 tầng</button>
+              <button class="seg-btn" data-floor2d="floor-1">Tầng 1</button>
+              <button class="seg-btn" data-floor2d="floor-2">Tầng 2</button>
+            </div>
+            <label class="toggle-chip" title="Hiển thị luồng thông gió tự nhiên và hướng nắng Tây Nam">
+              <input type="checkbox" id="toggle-2d-airflow" checked />
+              <span>Gió &amp; Nắng</span>
+            </label>
+            <label class="toggle-chip" title="Hiển thị nội thất trong mặt bằng 2D">
+              <input type="checkbox" id="toggle-2d-furniture" checked />
+              <span>Nội thất</span>
+            </label>
+            <button class="btn btn-xs btn-outline" id="btn-export-svg" title="Tải file bản vẽ SVG">⬇ SVG</button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap canvas-2d-wrap" id="svg-container">
+          <!-- Rendered dynamically from window.HOUSE_DATA -->
+        </div>
+
+        <div class="panel-footer" id="summary-2d">
+          <!-- Area summary rendered dynamically -->
+        </div>
+      </section>
+
+      <!-- PANEL 3D THREE.JS -->
+      <section class="panel panel-3d" id="panel-3d">
+        <div class="panel-header panel-header-3d">
+          <div class="toolbar-row toolbar-row-top">
+            <div class="panel-title">
+              <span class="dot dot-3d"></span>
+              <h2>Mô hình 3D</h2>
+            </div>
+            <div class="segmented segmented-sm" id="view-3d-group">
+              <button class="seg-btn active" data-view3d="cutaway-all">Bóc mái</button>
+              <button class="seg-btn" data-view3d="full-roof">Đóng mái</button>
+              <button class="seg-btn" data-view3d="floor-1">Tầng 1</button>
+              <button class="seg-btn" data-view3d="floor-2">Tầng 2</button>
+              <button class="seg-btn" data-view3d="exploded">Tách tầng</button>
+            </div>
+          </div>
+          <div class="toolbar-row toolbar-row-actions">
+            <label class="toggle-chip" title="Hiển thị luồng khí đối lưu 3D qua giếng trời">
+              <input type="checkbox" id="toggle-3d-airflow" checked />
+              <span>Gió 3D</span>
+            </label>
+            <button class="btn btn-xs btn-outline" id="btn-night-mode" title="Chuyển đổi chế độ Ban ngày / Ban đêm (bật hệ đèn nội thất ấm 3000K)">
+              🌙 Ban đêm
+            </button>
+            <button class="btn btn-xs btn-outline" id="btn-style-picker" title="Đổi màu sơn tường và vật liệu sàn đồng bộ 2D & 3D">
+              🎨 Sơn &amp; Sàn
+            </button>
+            <button class="btn btn-xs btn-outline" id="btn-auto-tour" title="Tự động bay tham quan lần lượt tất cả các phòng Tầng 1 và Tầng 2">
+              ▶ Tham quan
+            </button>
+            <button class="btn btn-xs btn-accent" id="btn-walk-mode" title="Chế độ đi bộ góc nhìn thứ nhất tầm mắt 1,6m (WASD + chuột / Joystick)">
+              🚶 Đi bộ (1,6m)
+            </button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap canvas-3d-wrap" id="three-container">
+          <!-- Three.js WebGL canvas injected here -->
+
+          <!-- Floating camera presets -->
+          <div class="floating-cam-bar" id="floating-cam-bar">
+            <button class="cam-pill" data-cam="iso" title="Góc nhìn phối cảnh 3/4">Phối cảnh</button>
+            <button class="cam-pill" data-cam="top" title="Nhìn bóc mái từ trên cao như ảnh mẫu">Bóc mái trên cao</button>
+            <button class="cam-pill" data-cam="front" title="Mặt tiền hướng Tây Nam & lam chắn nắng">Mặt tiền Tây Nam</button>
+            <button class="cam-pill" data-cam="atrium" title="Nhìn vào giếng trời giữa nhà">Giếng trời</button>
+          </div>
+
+          <!-- Auto Tour HUD (Step 2) -->
+          <div class="tour-hud hidden" id="tour-hud">
+            <div class="tour-hud-top">
+              <div class="tour-hud-info">
+                <span class="tour-badge">▶ THAM QUAN TỰ ĐỘNG</span>
+                <span class="tour-step" id="tour-step-label">1 / 12 • Tầng 1</span>
+                <strong id="tour-room-title">Sân trước để ô tô</strong>
+              </div>
+              <div class="tour-hud-controls">
+                <button class="cam-pill" id="btn-tour-prev" title="Phòng trước">⏮</button>
+                <button class="cam-pill" id="btn-tour-pause" title="Tạm dừng / Tiếp tục">⏸ Tạm dừng</button>
+                <button class="cam-pill" id="btn-tour-next" title="Phòng kế tiếp">⏭</button>
+                <button class="cam-pill cam-pill-danger" id="btn-tour-stop" title="Dừng tham quan">✕ Dừng</button>
+              </div>
+            </div>
+            <div class="tour-caption" id="tour-caption">Sân trước 5×5m để ô tô &amp; 2 xe máy...</div>
+            <div class="tour-progress-track">
+              <div class="tour-progress-fill" id="tour-progress-fill"></div>
+            </div>
+          </div>
+
+          <!-- Walk Mode HUD (Step 1) -->
+          <div class="walk-hud hidden" id="walk-hud">
+            <div class="walk-hud-bar">
+              <div class="walk-hud-status">
+                <span class="walk-badge">🚶 CHẾ ĐỘ ĐI BỘ</span>
+                <strong id="walk-room-label">Tầng 1 — Sân trước để ô tô</strong>
+                <span class="walk-meta" id="walk-height-label">Tầm mắt: 1,6 m • Sàn: 0,0 m</span>
+              </div>
+              <div class="walk-hud-actions">
+                <button class="cam-pill" data-walk-jump="yard" title="Đứng tại sân trước">Sân trước</button>
+                <button class="cam-pill" data-walk-jump="stair" title="Đi tới chân cầu thang để leo lên Tầng 2">Chân cầu thang</button>
+                <button class="cam-pill" data-walk-jump="floor2" title="Lên sảnh cầu thang Tầng 2">Tầng 2</button>
+                <button class="cam-pill" id="btn-toggle-joystick" title="Bật/tắt cần điều khiển cảm ứng (điện thoại)">🕹 Joystick</button>
+                <button class="cam-pill cam-pill-danger" id="btn-exit-walk">✕ Thoát (ESC)</button>
+              </div>
+            </div>
+            <div class="walk-crosshair" aria-hidden="true"></div>
+            <div class="walk-bump-toast hidden" id="walk-bump-toast">🧱 Chạm tường / vật cản — Không đi xuyên</div>
+            <!-- Live 3D Mini-Map showing exact position & look direction -->
+            <div class="walk-minimap" id="walk-minimap" aria-label="Bản đồ vị trí đi bộ">
+              <div class="minimap-head"><span id="minimap-floor-tag">Tầng 1</span><span id="minimap-coord">X: 3.1m • Z: 2.3m</span></div>
+              <svg id="minimap-svg" viewBox="0 0 200 50"></svg>
+            </div>
+            <!-- Virtual Joystick (Always visible in Walk Mode, toggleable) -->
+            <div class="walk-joystick" id="walk-joystick" aria-label="Cần điều khiển đi bộ">
+              <div class="joystick-turn-row">
+                <button class="joy-turn-btn" id="btn-turn-left" title="Quay trái">↺ Trái</button>
+                <button class="joy-turn-btn" id="btn-turn-right" title="Quay phải">Phải ↻</button>
+              </div>
+              <div class="joystick-base" id="joystick-base">
+                <span class="joy-dir joy-up">▲</span>
+                <span class="joy-dir joy-down">▼</span>
+                <span class="joy-dir joy-left">◀</span>
+                <span class="joy-dir joy-right">▶</span>
+                <div class="joystick-knob" id="joystick-knob"></div>
+              </div>
+              <span class="joystick-label">Kéo để đi bộ (WASD)</span>
+            </div>
+            <div class="walk-help-pill" id="walk-help-pill">
+              WASD / Joystick: Đi bộ • Kéo chuột trên ảnh: Nhìn quanh • Cửa tự mở khi đi bộ • Tường chặn hoàn toàn
+            </div>
+          </div>
+
+          <!-- Floating Sun Simulator Control -->
+          <div class="sun-sim-card">
+            <div class="sun-sim-top">
+              <span class="sun-badge">☀ Nắng TP. Thanh Hóa</span>
+              <strong id="sun-time-label">15:30</strong>
+              <select id="sun-season" aria-label="Mùa">
+                <option value="summer" selected>Mùa hè (Nắng Tây Nam)</option>
+                <option value="winter">Mùa đông (Gió Đông Bắc)</option>
+              </select>
+            </div>
+            <input type="range" id="sun-time-slider" min="6" max="18" step="0.25" value="15.5" />
+            <div class="sun-sim-meta" id="sun-meta-text">
+              Nắng chiều chiếu xiên Tây Nam — Lam gỗ &amp; mái đua che mát sân ô tô và phòng Master
+            </div>
+          </div>
+
+          <!-- Paint & Floor Material Switcher Popover (Step 4) -->
+          <div class="style-popover hidden" id="style-popover" aria-label="Đổi màu sơn tường và vật liệu sàn">
+            <div class="style-pop-head">
+              <strong>🎨 Đổi màu Sơn tường &amp; Sàn</strong>
+              <button class="icon-close" id="btn-close-style" aria-label="Đóng">×</button>
+            </div>
+            <div class="style-section">
+              <div class="style-sec-label">Màu sơn tường (Nội &amp; Ngoại thất)</div>
+              <div class="swatch-grid" id="paint-swatch-grid"></div>
+              <div class="custom-paint-row">
+                <label for="custom-paint-input">Hoặc chọn màu sơn tùy ý:</label>
+                <input type="color" id="custom-paint-input" value="#f5efe6" />
+              </div>
+            </div>
+            <div class="style-section">
+              <div class="style-sec-label">Vật liệu sàn chính (Đồng bộ 2D &amp; 3D)</div>
+              <div class="swatch-grid" id="floor-swatch-grid"></div>
+            </div>
+          </div>
+
+          <!-- Room Inspector Toast -->
+          <div class="room-inspector hidden" id="room-inspector">
+            <div class="inspector-head">
+              <div>
+                <span class="inspector-floor" id="insp-floor">Tầng 1</span>
+                <h3 id="insp-name">Phòng khách</h3>
+              </div>
+              <button class="icon-close" id="insp-close" aria-label="Đóng">×</button>
+            </div>
+            <div class="inspector-metrics">
+              <div class="metric"><span>Kích thước</span><strong id="insp-dims">3.6 × 5.0 m</strong></div>
+              <div class="metric"><span>Diện tích</span><strong id="insp-area">18.0 m²</strong></div>
+            </div>
+            <p class="inspector-desc" id="insp-desc"></p>
+            <div class="inspector-light" id="insp-light"></div>
+          </div>
+
+          <div class="controls-hint">Chuột trái: Xoay • Cuộn: Phóng to/nhỏ • Chuột phải: Di chuyển • Click phòng để xem chi tiết</div>
+        </div>
+      </section>
+
+      <!-- PANEL DỰ TOÁN CHI PHÍ CHI TIẾT -->
+      <section class="panel panel-budget" id="panel-budget">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="dot dot-budget"></span>
+            <h2>Bảng Dự toán Chi phí Chi tiết (Đồng bộ từ bản vẽ — TP. Thanh Hóa)</h2>
+          </div>
+          <div class="panel-controls">
+            <span class="budget-sync-note">Tự động cập nhật khi bạn thay đổi diện tích phòng</span>
+          </div>
+        </div>
+        <div class="budget-scroll-wrap" id="budget-container">
+          <!-- Rendered dynamically by js/budget.js -->
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- LIVE SHARED DATA EDITOR DRAWER -->
+  <aside class="drawer hidden" id="data-editor-drawer" aria-label="Trình chỉnh sửa dữ liệu chung">
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <h2>Dữ liệu chung 2D &amp; 3D (<code>data/houseData.js</code>)</h2>
+          <p>Sửa 1 chỗ tại đây — cả bản vẽ 2D SVG và mô hình 3D Three.js cập nhật tức thì.</p>
+        </div>
+        <button class="icon-close" id="btn-close-editor">×</button>
+      </div>
+
+      <div class="drawer-tabs">
+        <button class="tab-btn active" data-tab="quick">Chỉnh nhanh theo phòng</button>
+        <button class="tab-btn" data-tab="json">Mã JSON đầy đủ</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Tab 1: Quick room editor -->
+        <div class="tab-content active" id="tab-quick">
+          <div class="form-row">
+            <label for="edit-floor-select">Chọn tầng</label>
+            <select id="edit-floor-select"></select>
+          </div>
+          <div class="form-row">
+            <label for="edit-room-select">Chọn phòng</label>
+            <select id="edit-room-select"></select>
+          </div>
+          <div class="form-row">
+            <label for="edit-room-name">Tên phòng</label>
+            <input type="text" id="edit-room-name" />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="edit-room-x">Vị trí X (m)</label>
+              <input type="number" step="0.1" id="edit-room-x" />
+            </div>
+            <div class="form-row">
+              <label for="edit-room-z">Vị trí Z (m)</label>
+              <input type="number" step="0.1" id="edit-room-z" />
+            </div>
+            <div class="form-row">
+              <label for="edit-room-w">Chiều dài W (m)</label>
+              <input type="number" step="0.1" min="0.5" id="edit-room-w" />
+            </div>
+            <div class="form-row">
+              <label for="edit-room-d">Chiều rộng D (m)</label>
+              <input type="number" step="0.1" min="0.5" id="edit-room-d" />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="edit-room-floorType">Vật liệu sàn (3D)</label>
+              <select id="edit-room-floorType">
+                <option value="oak">Gỗ sồi ấm</option>
+                <option value="stone">Đá lát sân</option>
+                <option value="tile">Gạch sáng WC/Phơi</option>
+                <option value="wood-deck">Gỗ nhựa ban công</option>
+                <option value="void">Khoảng không</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="edit-room-color">Màu nền 2D</label>
+              <input type="color" id="edit-room-color" />
+            </div>
+          </div>
+          <div class="live-area-preview" id="edit-area-preview">Diện tích mới: — m²</div>
+          <div class="drawer-btn-row">
+            <button class="btn btn-accent" id="btn-apply-quick">Áp dụng cho cả 2D &amp; 3D</button>
+            <button class="btn btn-outline" id="btn-reset-data">Khôi phục gốc</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Raw JSON editor -->
+        <div class="tab-content" id="tab-json">
+          <textarea id="json-editor" spellcheck="false"></textarea>
+          <div class="json-status" id="json-status"></div>
+          <div class="drawer-btn-row">
+            <button class="btn btn-accent" id="btn-apply-json">Áp dụng JSON vào 2D &amp; 3D</button>
+            <button class="btn btn-outline" id="btn-download-js">⬇ Tải file houseData.js</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- CLIMATE & ARCHITECTURE BRIEF MODAL -->
+  <div class="modal hidden" id="climate-modal">
+    <div class="drawer-backdrop" id="climate-backdrop"></div>
+    <div class="modal-card">
+      <div class="drawer-header">
+        <div>
+          <h2>Giải pháp Ánh sáng &amp; Thông gió — Tây Nam, TP. Thanh Hóa</h2>
+          <p>Tối ưu cho gia đình 4 người • Phong cách ấm cúng hiện đại</p>
+        </div>
+        <button class="icon-close" id="btn-close-climate">×</button>
+      </div>
+      <div class="modal-body" id="climate-notes-body"></div>
+    </div>
+  </div>
+
+  <!-- Three.js (UMD build - hoạt động ngay cả khi mở trực tiếp file:// index.html) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+
+  <!-- Single Source of Truth -->
+  <script src="data/houseData.js"></script>
+
+  <!-- 2D SVG, 3D Three.js, Budget Estimator & App Controller -->
+  <script src="js/plan2d.js"></script>
+  <script src="js/model3d.js"></script>
+  <script src="js/budget.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
